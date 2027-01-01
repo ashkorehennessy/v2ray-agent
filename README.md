@@ -44,6 +44,21 @@ wget -P /root -N --no-check-certificate "https://raw.githubusercontent.com/ashko
 vasma
 ```
 
+### AI 无交互控制面（`vasma-cli`）
+
+面向自动化运维与 AI Agent 的 JSON CLI（复用 `install.sh`，无交互、默认脱敏、支持 Alpine OpenRC / Debian systemd 与 NAT 机）：
+
+```bash
+mkdir -p /opt/v2ray-agent && \
+curl -fsSL https://raw.githubusercontent.com/ashkorehennessy/v2ray-agent/master/install.sh -o /opt/v2ray-agent/install.sh && \
+curl -fsSL https://raw.githubusercontent.com/ashkorehennessy/v2ray-agent/master/cli.sh -o /opt/v2ray-agent/cli.sh && \
+chmod 700 /opt/v2ray-agent/install.sh /opt/v2ray-agent/cli.sh && \
+/opt/v2ray-agent/cli.sh self-install
+```
+
+* 详细命令与退出码约定见 [AGENT.md](AGENT.md)
+* 配套 AI Agent Skill 见 [skills/v2ray-agent-cli/SKILL.md](skills/v2ray-agent-cli/SKILL.md)
+
 ### 安装Docker版
 ```
 wget -P /root -N --no-check-certificate "https://raw.githubusercontent.com/ashkorehennessy/v2ray-agent/master/shell/docker_reality.sh" && chmod 700 /root/docker_reality.sh && /root/docker_reality.sh
