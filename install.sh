@@ -463,8 +463,14 @@ writeXHTTPTLSEndpointSettings() {
 
 buildXrayXHTTPTLSConfig() {
     local port=$1 domainName=$2 customPath=$3 clientsJson=$4 entryMode=${5:-tunnel} alpnValue=${6:-h2}
+    local resolvedPath
+    if [[ "${customPath}" == /* ]]; then
+        resolvedPath="${customPath}"
+    else
+        resolvedPath="/${customPath}xHTTP"
+    fi
     if [[ "${entryMode}" == "direct" ]]; then
-        jq -n --arg domain "${domainName}" --arg path "/${customPath#\/}xHTTP" \
+        jq -n --arg domain "${domainName}" --arg path "${resolvedPath}" \
             --argjson clients "${clientsJson}" --argjson listenPort "${port}" --arg alpn "${alpnValue}" '
           def inbound($tag; $transportAlpn):
             {listen:"0.0.0.0",port:$listenPort,protocol:"vless",tag:$tag,
@@ -480,7 +486,7 @@ buildXrayXHTTPTLSConfig() {
              else [inbound("VLESSXHTTPTLS"; "h2")] end)}'
         return
     fi
-    jq -n --arg domain "${domainName}" --arg path "/${customPath#\/}xHTTP" \
+    jq -n --arg domain "${domainName}" --arg path "${resolvedPath}" \
         --argjson clients "${clientsJson}" --argjson publicPort "${port}" '
       {inbounds:[
         {listen:"127.0.0.1",port:45988,protocol:"vless",tag:"VLESSXHTTPTLS",
@@ -524,8 +530,10 @@ buildVLESSXHTTPTLSURI() {
         extraParam="&extra=$(printf '%s' "${normalizedExtra}" | jq -sRr @uri)"
     fi
     pathValue="/${pathValue#\/}"
-    printf 'vless://%s@%s:%s?encryption=none&security=tls&type=xhttp&sni=%s&host=%s&fp=chrome&alpn=%s&path=%%2F%s&mode=%s%s#%s\n' \
-        "${uuidValue}" "${address}" "${port}" "${domainName}" "${hostValue}" "${alpnValue}" "${pathValue#/}" "${modeValue}" "${extraParam}" "${name}"
+    local encodedPath
+    encodedPath=$(printf '%s' "${pathValue}" | jq -sRr @uri)
+    printf 'vless://%s@%s:%s?encryption=none&security=tls&type=xhttp&sni=%s&host=%s&fp=chrome&alpn=%s&path=%s&mode=%s%s#%s\n' \
+        "${uuidValue}" "${address}" "${port}" "${domainName}" "${hostValue}" "${alpnValue}" "${encodedPath}" "${modeValue}" "${extraParam}" "${name}"
 }
 
 buildMihomoXHTTPTLSNode() {
@@ -7009,6 +7017,10 @@ showAccounts() {
         local xhttpTLSUsedNames=$'\n'
         local xhttpTLSPreviousHost=${currentHost}
         [[ -n "${xrayVLESSXHTTPTLSServerName}" ]] && currentHost=${xrayVLESSXHTTPTLSServerName}
+        local xhttpTLSActualPath
+        xhttpTLSActualPath=$(jq -r '.inbounds[0].streamSettings.xhttpSettings.path // empty' "${xhttpTLSAccountConfig}" 2>/dev/null)
+        xhttpTLSActualPath=${xhttpTLSActualPath#/}
+        [[ -z "${xhttpTLSActualPath}" ]] && xhttpTLSActualPath="${currentPath}xHTTP"
         while read -r user; do
             local email uuidValue
             email=$(echo "${user}" | jq -r '.email // .name')
@@ -7026,7 +7038,7 @@ showAccounts() {
                 currentXHTTPExtraJSON=
                 [[ -n "${endpointExtra}" && "${endpointExtra}" != "-" ]] && currentXHTTPExtraJSON=$(printf '%s' "${endpointExtra}" | base64 -d 2>/dev/null)
                 [[ -n "${endpointLabel}" && "${endpointLabel}" != "-" ]] && nodeName="${email}_${endpointLabel}"
-                defaultBase64Code vlessXHTTPTLS "${endpointPort}" "${nodeName}" "${uuidValue}" "${endpointAddress}" "${currentPath}xHTTP"
+                defaultBase64Code vlessXHTTPTLS "${endpointPort}" "${nodeName}" "${uuidValue}" "${endpointAddress}" "${xhttpTLSActualPath}"
                 endpointIndex=$((endpointIndex + 1))
             done < <(listXHTTPTLSEndpoints "$(getXHTTPTLSOriginAddress)" "${xrayVLESSXHTTPTLSPort}" "${xhttpTLSCDNAddress}")
         done < <(jq -c '.inbounds[0].settings.clients[]?' "${xhttpTLSAccountConfig}")
@@ -9254,6 +9266,7 @@ xrayRoutingCompile() (
         "$policy" >/dev/null || { xrayRoutingError 'invalid routing-policy.json'; return 1; }
     for file in "$dir/07_VLESS_vision_reality_inbounds.json" "$dir/14_VLESS_XHTTP_TLS_inbounds.json"; do
         [[ -f "$file" ]] || continue
+        if [[ "${file##*/}" == 14* && "$(getXHTTPTLSEntryMode "$file")" == "direct" ]]; then continue; fi
         if [[ "${file##*/}" == 07* ]]; then tag=dokodemo-in-VLESSReality; else tag=dokodemo-in-VLESSXHTTPTLS; fi
         jq -e --arg tag "$tag" '
           [.inbounds[]|select(.tag==$tag)] as $ins |

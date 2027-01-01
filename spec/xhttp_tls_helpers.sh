@@ -27,6 +27,11 @@ buildXrayXHTTPTLSConfig 11451 us02.1080999.xyz demo "${clients}" direct >"${dire
 assert_eq "$(jq -r '.inbounds | length' "${direct_config}")" "1"
 assert_eq "$(getXHTTPTLSListenPort "${direct_config}")" "11451"
 assert_eq "$(getXHTTPTLSEntryMode "${direct_config}")" "direct"
+assert_eq "$(jq -r '.inbounds[0].streamSettings.xhttpSettings.path' "${direct_config}")" "/demoxHTTP"
+
+exact_config="${tmp_dir}/exact.json"
+buildXrayXHTTPTLSConfig 11451 us02.1080999.xyz /api/v1/stream "${clients}" direct >"${exact_config}"
+assert_eq "$(jq -r '.inbounds[0].streamSettings.xhttpSettings.path' "${exact_config}")" "/api/v1/stream"
 
 buildXrayXHTTPTLSConfig 11451 us02.1080999.xyz demo "${clients}" direct h2,h3 >"${dual_config}"
 assert_eq "$(jq -r '.inbounds | length' "${dual_config}")" "2"
