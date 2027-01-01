@@ -7121,17 +7121,35 @@ handleFirewall() {
 # Install BBR
 bbrInstall() {
     echoContent red "\n=============================================================="
-    echoContent green "The BBR and DD scripts use the fork maintained by [ashkorehennessy]: [https://github.com/ashkorehennessy/Linux-NetSpeed]"
+    if [[ -f /etc/alpine-release ]]; then
+        echoContent green "Alpine Linux will use the built-in BBR + FQ tuning script [scripts/alpine-bbr-fq.sh]"
+    else
+        echoContent green "The BBR and DD scripts use the upstream repository maintained by [ylx2016]: [https://github.com/ylx2016/Linux-NetSpeed]"
+    fi
     echoContent yellow "1.Installation script [recommended original BBR+FQ]"
     echoContent yellow "2.Return to the home directory"
     echoContent red "=============================================================="
     read -r -p "Please select:" installBBRStatus
     if [[ "${installBBRStatus}" == "1" ]]; then
-        local bbrScript="tcpx.sh"
-        if [[ -f /etc/alpine-release && "$(uname -m)" =~ ^(aarch64|arm64)$ ]]; then
-            bbrScript="alpine-bbr-fq.sh"
+        if [[ -f /etc/alpine-release ]]; then
+            local selfPath selfDir alpineBbrScript=""
+            selfPath="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+            selfDir="$(cd -- "$(dirname -- "${selfPath}")" && pwd)"
+            if [[ -f "${selfDir}/../scripts/alpine-bbr-fq.sh" ]]; then
+                alpineBbrScript="${selfDir}/../scripts/alpine-bbr-fq.sh"
+            elif [[ -f "${selfDir}/scripts/alpine-bbr-fq.sh" ]]; then
+                alpineBbrScript="${selfDir}/scripts/alpine-bbr-fq.sh"
+            elif [[ -f "/etc/v2ray-agent/scripts/alpine-bbr-fq.sh" ]]; then
+                alpineBbrScript="/etc/v2ray-agent/scripts/alpine-bbr-fq.sh"
+            fi
+            if [[ -n "${alpineBbrScript}" ]]; then
+                sh "${alpineBbrScript}"
+            else
+                wget -O "alpine-bbr-fq.sh" "https://raw.githubusercontent.com/ashkorehennessy/v2ray-agent/master/scripts/alpine-bbr-fq.sh" && chmod +x "alpine-bbr-fq.sh" && ./"alpine-bbr-fq.sh"
+            fi
+        else
+            wget -O "tcpx.sh" "https://raw.githubusercontent.com/ylx2016/Linux-NetSpeed/master/tcpx.sh" && chmod +x "tcpx.sh" && ./"tcpx.sh"
         fi
-        wget -O "${bbrScript}" "https://raw.githubusercontent.com/ashkorehennessy/Linux-NetSpeed/master/${bbrScript}" && chmod +x "${bbrScript}" && ./"${bbrScript}"
     else
         menu
     fi

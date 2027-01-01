@@ -7515,17 +7515,33 @@ handleFirewall() {
 # 安装BBR
 bbrInstall() {
     echoContent red "\n=============================================================="
-    echoContent green "BBR、DD脚本使用[ashkorehennessy]维护的分支，地址[https://github.com/ashkorehennessy/Linux-NetSpeed]，请熟知"
+    if [[ -f /etc/alpine-release ]]; then
+        echoContent green "Alpine 系统将使用本仓库内置的 BBR + FQ 调优脚本 [scripts/alpine-bbr-fq.sh]，请熟知"
+    else
+        echoContent green "BBR、DD脚本使用[ylx2016]维护的上游仓库，地址[https://github.com/ylx2016/Linux-NetSpeed]，请熟知"
+    fi
     echoContent yellow "1.安装脚本【推荐原版BBR+FQ】"
     echoContent yellow "2.回退主目录"
     echoContent red "=============================================================="
     read -r -p "请选择:" installBBRStatus
     if [[ "${installBBRStatus}" == "1" ]]; then
-        local bbrScript="tcpx.sh"
-        if [[ -f /etc/alpine-release && "$(uname -m)" =~ ^(aarch64|arm64)$ ]]; then
-            bbrScript="alpine-bbr-fq.sh"
+        if [[ -f /etc/alpine-release ]]; then
+            local selfPath selfDir alpineBbrScript=""
+            selfPath="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+            selfDir="$(cd -- "$(dirname -- "${selfPath}")" && pwd)"
+            if [[ -f "${selfDir}/scripts/alpine-bbr-fq.sh" ]]; then
+                alpineBbrScript="${selfDir}/scripts/alpine-bbr-fq.sh"
+            elif [[ -f "/etc/v2ray-agent/scripts/alpine-bbr-fq.sh" ]]; then
+                alpineBbrScript="/etc/v2ray-agent/scripts/alpine-bbr-fq.sh"
+            fi
+            if [[ -n "${alpineBbrScript}" ]]; then
+                sh "${alpineBbrScript}"
+            else
+                wget -O "alpine-bbr-fq.sh" "https://raw.githubusercontent.com/ashkorehennessy/v2ray-agent/master/scripts/alpine-bbr-fq.sh" && chmod +x "alpine-bbr-fq.sh" && ./"alpine-bbr-fq.sh"
+            fi
+        else
+            wget -O "tcpx.sh" "https://raw.githubusercontent.com/ylx2016/Linux-NetSpeed/master/tcpx.sh" && chmod +x "tcpx.sh" && ./"tcpx.sh"
         fi
-        wget -O "${bbrScript}" "https://raw.githubusercontent.com/ashkorehennessy/Linux-NetSpeed/master/${bbrScript}" && chmod +x "${bbrScript}" && ./"${bbrScript}"
     else
         menu
     fi
