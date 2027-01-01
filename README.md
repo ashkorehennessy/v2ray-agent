@@ -57,7 +57,9 @@ chmod 700 /opt/v2ray-agent/install.sh /opt/v2ray-agent/cli.sh && \
 ```
 
 * 详细命令与退出码约定见 [AGENT.md](AGENT.md)
-* 配套 AI Agent Skill 见 [skills/v2ray-agent-cli/SKILL.md](skills/v2ray-agent-cli/SKILL.md)
+* 配套 AI Agent Skills：
+  * 服务端部署与管理：[skills/v2ray-agent-cli/SKILL.md](skills/v2ray-agent-cli/SKILL.md)
+  * Cloudflare / CloudFront 前置配置：[skills/cdn-proxy-fronting/SKILL.md](skills/cdn-proxy-fronting/SKILL.md)
 
 ### 安装Docker版
 ```

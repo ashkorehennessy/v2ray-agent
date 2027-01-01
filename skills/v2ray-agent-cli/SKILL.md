@@ -36,7 +36,10 @@ Use [resources/checklist.md](resources/checklist.md) to track inputs and verific
 Before touching the target server, ask the user once for any missing items from this compact list (skip items the user already provided):
 
 1. **Target host & network type**: How to access the server (e.g. `ssh user@host -p port`, SSH config alias, an already-connected terminal session/manager if available, or running locally on the server), and whether it is a regular VPS or **NAT VPS** (if NAT, request the available TCP/UDP mapped port range).
-2. **Origin domain & secret-safe TLS token**: The origin hostname pointing to the server. If TLS issuance via Cloudflare DNS-01 is needed, give the user the no-echo one-liner from *Security & Secret Hygiene* above so they write `/root/.cf_token` directly on the host — never ask them to paste the token in chat.
+2. **Origin domain, DNS & TLS**: Ask for the origin hostname, whether its `A` record (`DNS-only`) already points to the server, and which DNS provider hosts it.
+   - **No domain**: You can still deploy standalone `reality_vision` (omit `--reality-self-fallback` and TLS protocols).
+   - **Cloudflare DNS**: If TLS issuance via DNS-01 is needed, give the user the no-echo one-liner from *Security & Secret Hygiene* above (and the 4-step token creation guide in Step 3 if they don't have one yet) so they write `/root/.cf_token` directly on the host — never ask them to paste the token in chat.
+   - **Other DNS providers / existing certs**: Existing valid certs can be placed at `/etc/v2ray-agent/tls/<ORIGIN_DOMAIN>.{crt,key}`; otherwise issue via `acme.sh` (DNS-01 for other providers or HTTP-01 on port-80 VPS) and verify with `vasma-cli cert status`.
 3. **Protocols & HTTPS subscription**: Confirm the protocol set (default recommendation: `xhttp_tls` + `reality_vision` with `--reality-self-fallback` + `tuic`; optional: `anytls`, `vless_ws`, `hysteria2`) and whether to enable the Nginx HTTPS subscription endpoint (and on which port).
 4. **Optional CDN split endpoint**: Whether to add a Cloudflare / CloudFront upstream-downstream split XHTTP endpoint (if yes, ask for the edge hostname and `*.cloudfront.net` distribution domain).
 5. **Repo trust confirmation**: Confirm authorization to fetch `install.sh` and `cli.sh` from `https://github.com/ashkorehennessy/v2ray-agent`.
@@ -66,11 +69,19 @@ vasma-cli status
 ```
 
 - For **NAT VPS** where external mapped ports differ from local ports or DNS points to a NAT CNAME, pass `--skip-port-check` if needed and record both `listen_port` and `advertise_port`.
+- If `data.dns.matches_host_ip` is `false` (A record not configured yet), create a `DNS-only` A record pointing `<ORIGIN_DOMAIN>` to the server's public IP first (via your DNS console or the companion `cdn-proxy-fronting` skill's `cf_fronting.sh dns-upsert --proxied false`) before proceeding.
 - Always verify `ok: true` and `data.ready: true` before mutating.
 
-## Step 3: Issue TLS Certificate (Cloudflare DNS API)
+## Step 3: Issue TLS Certificate (Cloudflare DNS API or Existing Cert)
 
-Required for `xhttp_tls`, `tuic`, and `--reality-self-fallback`. Works cleanly on NAT VPS without port 80.
+Required for `xhttp_tls`, `tuic`, `anytls`, `vless_ws`, `hysteria2`, and `--reality-self-fallback`. Works cleanly on NAT VPS without port 80.
+
+- **If the user does not have a Cloudflare API token yet**, guide them to create a least-privilege token:
+  1. Open `https://dash.cloudflare.com/profile/api-tokens` → **Create Token** → **Create Custom Token**.
+  2. **Permissions**: `Zone` → `DNS` → `Edit` (only this single permission is needed for `cert issue`).
+  3. **Zone Resources**: `Include` → `Specific zone` → `<ROOT_ZONE>`.
+  4. Click **Continue to summary** → **Create Token**, then write it on the target host using the no-echo one-liner above (never paste into chat).
+- **Non-Cloudflare DNS / existing cert**: Skip `--dns cf` if valid cert+key are already installed at `/etc/v2ray-agent/tls/<ORIGIN_DOMAIN>.{crt,key}` (or issued via `acme.sh` for another DNS provider / HTTP-01 on port 80), and confirm with `vasma-cli cert status --domain <ORIGIN_DOMAIN>`.
 
 ```sh
 . /root/.cf_token && vasma-cli cert issue --domain <ORIGIN_DOMAIN> --dns cf
@@ -119,8 +130,7 @@ vasma-cli install \
      --dl-address <CLOUDFRONT_OR_CDN_HOST> --dl-port 443 \
      --replace --publish
    ```
-   - For CloudFront, ensure Cloudflare DNS has a **DNS-only** CNAME pointing to `<DIST>.cloudfront.net`, and match `--dl-sni` to the distribution hostname if using `*.cloudfront.net`.
-   - For Cloudflare Origin Rules, match `http.host eq "<CF_EDGE_HOST>"` and rewrite origin port to `<XHTTP_PORT>`.
+   - For full Cloudflare Origin Rules / AWS CloudFront distribution setup and single-request origin verification, use the companion **`cdn-proxy-fronting`** skill (`skills/cdn-proxy-fronting/SKILL.md`), which hands back the exact `vasma-cli xhttp add` command.
 
 2. **Enable Nginx HTTPS subscription endpoint** (optional, for PassWall2 / Clash / v2rayN auto-updates):
    ```sh
