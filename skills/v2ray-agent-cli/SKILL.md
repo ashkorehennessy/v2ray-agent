@@ -125,9 +125,10 @@ vasma-cli install \
    ```sh
    vasma-cli xhttp add \
      --name <LABEL> \
-     --address <UPSTREAM_HOST_OR_IP> --port 443 \
+     --address <UPSTREAM_HOST_OR_IP> --port <UPSTREAM_PORT> \
      --mode stream-up --alpn h2 \
      --dl-address <CLOUDFRONT_OR_CDN_HOST> --dl-port 443 \
+     --dl-sni <DOWNSTREAM_SNI> \
      --replace --publish
    ```
    - For full Cloudflare Origin Rules / AWS CloudFront distribution setup and single-request origin verification, use the companion **`cdn-proxy-fronting`** skill (`skills/cdn-proxy-fronting/SKILL.md`), which hands back the exact `vasma-cli xhttp add` command.
@@ -175,5 +176,5 @@ When deployment and verification finish, deliver a concise redacted summary (nev
 
 1. `vasma-cli status` — check core running state, coexistence mode, and `cert.status`.
 2. NAT port mapping — verify external mapped port matches `advertise_port` and local listener matches `listen_port`.
-3. Effective path & SNI — verify client path matches `effective_path` (with leading `/` and `xHTTP` suffix) and SNI matches cert/distribution.
+3. Effective path & SNI — verify client path matches `effective_path` verbatim from `vasma-cli status` and SNI matches cert/distribution.
 4. `vasma-cli service logs --core <xray|singbox|nginx> --lines 50`.

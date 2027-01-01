@@ -13,6 +13,7 @@ Private working checklist for deploying a node with `vasma-cli`. Keep real token
 - `<REALITY_PORT>` (listen / external mapped):
 - `<REALITY_SNI>` (prefer `--reality-self-fallback` with `<ORIGIN_DOMAIN>`):
 - `<TUIC_PORT>` (UDP listen / external mapped):
+- `<OPTIONAL_PORTS>` (optional: `anytls`, `vless_ws` + `--ws-path`, `hysteria2`):
 - `<SUB_PORT>` (optional Nginx HTTPS subscription port):
 - `<CF_TOKEN_FILE>`: `/root/.cf_token` (mode `600`, written directly by user)
 

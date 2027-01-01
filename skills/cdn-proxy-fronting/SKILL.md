@@ -21,8 +21,8 @@ This skill is **tool-agnostic and zero-plugin-dependency**: it works with plain 
      umask 077 && stty -echo && printf "CF_Token: " && IFS= read -r t && stty echo && echo && printf "export CF_Token='%s'\n" "$t" > ~/.cf_token && unset t && echo "OK"
      ```
      Source `~/.cf_token` only inside the command invocation (`. ~/.cf_token && ...`). Never `cat`, `echo`, or pass `CF_Token` as a CLI argument.
-   - **AWS Credentials** (least privilege IAM: `cloudfront:*` only):
-     Use existing `~/.aws/credentials`, AWS SSO (`aws sso login`), or have the user run `aws configure` directly in their own terminal. Never print Access Key IDs or Secret Access Keys.
+   - **AWS Credentials** (least privilege IAM: `CloudFrontFullAccess` / `cloudfront:*` only):
+     Prefer short-lived browser login (`aws login` or `aws sso login`) on desktop; on headless servers use existing `~/.aws/credentials` or have the user run `aws configure` directly in their own terminal. Never print Access Key IDs or Secret Access Keys.
 3. **Always preview mutations first**: Run `--dry-run` (for Cloudflare) or show the exact distribution config summary (for CloudFront) before mutating production DNS, rulesets, or distributions.
 
 Use [resources/checklist.md](resources/checklist.md) to track inputs and verification checkpoints.
@@ -125,12 +125,12 @@ First check whether `aws` CLI is installed and authenticated:
 command -v aws >/dev/null 2>&1 && aws sts get-caller-identity --output json
 ```
 
-### Branch A: `aws` CLI is NOT installed (Ask First — Mandatory)
+### Branch A: `aws` CLI is NOT installed or NOT authenticated (Ask First — Mandatory)
 
-Do **not** install `aws` CLI silently. Ask the user directly:
+Do **not** install `aws` CLI silently. Ask the user directly (if `aws` is already installed but unauthenticated, skip the install step and ask whether to log in now or use console steps):
 
-> 未检测到 `aws` CLI。你希望：
-> 1. **现在安装 `aws` CLI 并在本机登录配置**（随后由我自动创建/更新 CloudFront 分配），还是
+> 未检测到已登录的 `aws` CLI。你希望：
+> 1. **现在安装（如未装）并在本机登录配置 `aws` CLI**（随后由我自动创建/更新 CloudFront 分配），还是
 > 2. **直接给出 AWS 控制台最小配置步骤**（你在控制台点完后把 `*.cloudfront.net` 域名发给我继续验收）？
 
 - **If the user chooses (1) Install & Login**:
@@ -267,5 +267,5 @@ Both **Cloudflare** (`<CDN_SNI> = <ORIGIN_DOMAIN>`) and **AWS CloudFront** (`<CD
 Summarize cleanly without exposing any API tokens or AWS credentials:
 1. **Cloudflare Changes**: Zone, upserted DNS-only records, Origin Rule (`host` + `path_prefix` → `origin_port`), total rules preserved.
 2. **CloudFront Distribution**: Distribution ID, `*.cloudfront.net` domain, origin `<ORIGIN_DOMAIN>:<ORIGIN_PORT>`, policies (`CachingDisabled` + `AllViewerExceptHostHeader`), status.
-3. **Verification Results**: HTTP status, `x-amz-cf-pop` / `cf-ray`, and confirmation that origin Xray responded.
+3. **Verification Results**: HTTP status, `x-amz-cf-pop` / `cf-ray`, and confirmation that origin Xray/sing-box responded.
 4. **Next Command**: Ready-to-run `vasma-cli xhttp add ...` command (or confirmation if already applied) and reminder to keep `~/.cf_token` clean (`rm -f ~/.cf_token` if temporary).
