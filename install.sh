@@ -480,11 +480,34 @@ buildXrayXHTTPTLSConfig() {
       ],routing:{rules:[{type:"field",inboundTag:["dokodemo-in-VLESSXHTTPTLS"],outboundTag:"z_direct_outbound"}]}}'
 }
 
+defaultXHTTPTLSXMuxJSON() {
+    printf '%s\n' '{"maxConnections":1,"hMaxRequestTimes":"600-900","hMaxReusableSecs":"1800-3000","hKeepAlivePeriod":30}'
+}
+
+normalizeXHTTPTLSExtraJSON() {
+    local extraJSON=${1:-}
+    local defaultXMux
+    defaultXMux=$(defaultXHTTPTLSXMuxJSON)
+    if [[ -z "${extraJSON}" ]]; then
+        jq -cn --argjson xmux "${defaultXMux}" '{xmux:$xmux}'
+        return 0
+    fi
+    jq -c --argjson xmux "${defaultXMux}" '
+      (.xmux //= $xmux) |
+      if .downloadSettings then
+        .downloadSettings.xhttpSettings = ((.downloadSettings.xhttpSettings // {}) | .extra = ((.extra // {}) | .xmux //= $xmux))
+      else
+        .
+      end
+    ' <<<"${extraJSON}"
+}
+
 buildVLESSXHTTPTLSURI() {
     local address=$1 port=$2 uuidValue=$3 domainName=$4 pathValue=$5 modeValue=$6 name=$7 alpnValue=${8:-h2} hostValue=${9:-$4} extraJSON=${10:-}
-    local extraParam=
-    if [[ -n "${extraJSON}" ]]; then
-        extraParam="&extra=$(printf '%s' "${extraJSON}" | jq -c . | jq -sRr @uri)"
+    local normalizedExtra extraParam=
+    normalizedExtra=$(normalizeXHTTPTLSExtraJSON "${extraJSON}")
+    if [[ -n "${normalizedExtra}" ]]; then
+        extraParam="&extra=$(printf '%s' "${normalizedExtra}" | jq -sRr @uri)"
     fi
     pathValue="/${pathValue#\/}"
     printf 'vless://%s@%s:%s?encryption=none&security=tls&type=xhttp&sni=%s&host=%s&fp=chrome&alpn=%s&path=%%2F%s&mode=%s%s#%s\n' \
@@ -493,9 +516,15 @@ buildVLESSXHTTPTLSURI() {
 
 buildMihomoXHTTPTLSNode() {
     local address=$1 port=$2 uuidValue=$3 domainName=$4 pathValue=$5 modeValue=$6 name=$7 alpnValue=${8:-h2} hostValue=${9:-$4} extraJSON=${10:-}
-    local yamlALPN
+    local yamlALPN normalizedExtra
     yamlALPN="[${alpnValue//,/, }]"
     pathValue="/${pathValue#\/}"
+    normalizedExtra=$(normalizeXHTTPTLSExtraJSON "${extraJSON}")
+    local ulMaxConn ulMaxReq ulMaxReuse ulKeepAlive
+    ulMaxConn=$(jq -r '.xmux.maxConnections // 1' <<<"${normalizedExtra}")
+    ulMaxReq=$(jq -r '.xmux.hMaxRequestTimes // "600-900"' <<<"${normalizedExtra}")
+    ulMaxReuse=$(jq -r '.xmux.hMaxReusableSecs // "1800-3000"' <<<"${normalizedExtra}")
+    ulKeepAlive=$(jq -r '.xmux.hKeepAlivePeriod // 30' <<<"${normalizedExtra}")
     cat <<EOF
   - name: "${name}"
     type: vless
@@ -514,18 +543,23 @@ buildMihomoXHTTPTLSNode() {
       host: ${hostValue}
       mode: ${modeValue}
       reuse-settings:
-        max-connections: "3"
-        h-max-reusable-secs: "1800-3000"
-        h-keep-alive-period: 0
+        max-connections: "${ulMaxConn}"
+        h-max-request-times: "${ulMaxReq}"
+        h-max-reusable-secs: "${ulMaxReuse}"
+        h-keep-alive-period: ${ulKeepAlive}
 EOF
-    if [[ -n "${extraJSON}" ]]; then
-        local dlAddress dlPort dlSNI dlHost dlPath dlALPN yamlDlALPN
-        dlAddress=$(jq -r '.downloadSettings.address // empty' <<<"${extraJSON}")
-        dlPort=$(jq -r '.downloadSettings.port // 443' <<<"${extraJSON}")
-        dlSNI=$(jq -r '.downloadSettings.tlsSettings.serverName // empty' <<<"${extraJSON}")
-        dlHost=$(jq -r '.downloadSettings.xhttpSettings.host // .downloadSettings.tlsSettings.serverName // empty' <<<"${extraJSON}")
-        dlPath=$(jq -r '.downloadSettings.xhttpSettings.path // empty' <<<"${extraJSON}")
-        dlALPN=$(jq -r '.downloadSettings.tlsSettings.alpn // ["h2"] | if type == "array" then join(",") else . end' <<<"${extraJSON}")
+    if [[ -n "${extraJSON}" ]] && jq -e '.downloadSettings != null' <<<"${normalizedExtra}" >/dev/null 2>&1; then
+        local dlAddress dlPort dlSNI dlHost dlPath dlALPN yamlDlALPN dlMaxConn dlMaxReq dlMaxReuse dlKeepAlive
+        dlAddress=$(jq -r '.downloadSettings.address // empty' <<<"${normalizedExtra}")
+        dlPort=$(jq -r '.downloadSettings.port // 443' <<<"${normalizedExtra}")
+        dlSNI=$(jq -r '.downloadSettings.tlsSettings.serverName // empty' <<<"${normalizedExtra}")
+        dlHost=$(jq -r '.downloadSettings.xhttpSettings.host // .downloadSettings.tlsSettings.serverName // empty' <<<"${normalizedExtra}")
+        dlPath=$(jq -r '.downloadSettings.xhttpSettings.path // empty' <<<"${normalizedExtra}")
+        dlALPN=$(jq -r '.downloadSettings.tlsSettings.alpn // ["h2"] | if type == "array" then join(",") else . end' <<<"${normalizedExtra}")
+        dlMaxConn=$(jq -r '.downloadSettings.xhttpSettings.extra.xmux.maxConnections // .xmux.maxConnections // 1' <<<"${normalizedExtra}")
+        dlMaxReq=$(jq -r '.downloadSettings.xhttpSettings.extra.xmux.hMaxRequestTimes // .xmux.hMaxRequestTimes // "600-900"' <<<"${normalizedExtra}")
+        dlMaxReuse=$(jq -r '.downloadSettings.xhttpSettings.extra.xmux.hMaxReusableSecs // .xmux.hMaxReusableSecs // "1800-3000"' <<<"${normalizedExtra}")
+        dlKeepAlive=$(jq -r '.downloadSettings.xhttpSettings.extra.xmux.hKeepAlivePeriod // .xmux.hKeepAlivePeriod // 30' <<<"${normalizedExtra}")
         yamlDlALPN="[${dlALPN//,/, }]"
         cat <<EOF
       download-settings:
@@ -538,9 +572,10 @@ EOF
         client-fingerprint: chrome
         alpn: ${yamlDlALPN}
         reuse-settings:
-          max-connections: "3"
-          h-max-reusable-secs: "1800-3000"
-          h-keep-alive-period: 0
+          max-connections: "${dlMaxConn}"
+          h-max-request-times: "${dlMaxReq}"
+          h-max-reusable-secs: "${dlMaxReuse}"
+          h-keep-alive-period: ${dlKeepAlive}
 EOF
     fi
 }
@@ -569,23 +604,38 @@ listXHTTPTLSEndpoints() {
     while IFS= read -r address; do
         [[ -n "${address}" ]] && printf '%s\t443\tpacket-up\th2\t%s\t%s\t-\t-\n' "${address}" "${defaultSNI}" "${defaultSNI}"
     done < <(uniqueCDNAddresses "${cdnCsv}")
+    local defaultXMux
+    defaultXMux=$(defaultXHTTPTLSXMuxJSON)
     local file=${xhttpTLSEndpointConfigFile:-/etc/v2ray-agent/xhttp_tls.json}
     if [[ -s "${file}" ]]; then
-        jq -r --arg sni "${defaultSNI}" '
+        jq -r --arg sni "${defaultSNI}" --argjson xmux "${defaultXMux}" '
           .endpoints[]? | select(.enabled != false) | . as $endpoint |
+          (
+            if ($endpoint.download_settings // null) == null then
+              {xmux:($endpoint.xmux // $xmux)}
+            else
+              {
+                xmux:($endpoint.xmux // $xmux),
+                downloadSettings:(
+                  $endpoint.download_settings |
+                  .xhttpSettings = ((.xhttpSettings // {}) | .extra = ((.extra // {}) | .xmux //= $xmux))
+                )
+              }
+            end
+          ) as $extra |
           [(.address // empty), ((.port // 443) | tostring), (.mode // "packet-up"),
            (.alpn // "h2"), (.sni // $sni), (.host // .sni // $sni),
-           (($endpoint.download_settings // null) | if . == null then "-" else ({downloadSettings:.} | @base64) end),
+           ($extra | @base64),
            (.name // "-")] | @tsv
         ' "${file}" 2>/dev/null
     fi
     # 兼容旧分叉的上下行分离文件，避免升级后节点消失。
     if [[ -s "/etc/v2ray-agent/xhttp_split" ]]; then
-        jq -r --arg sni "${defaultSNI}" --argjson defaultPort "${originPort}" --arg path "/${currentPath:-}xHTTP" '
+        jq -r --arg sni "${defaultSNI}" --argjson defaultPort "${originPort}" --arg path "/${currentPath:-}xHTTP" --argjson xmux "${defaultXMux}" '
           .entries[]? | . as $entry |
-          {downloadSettings:{address:$entry.dl_address,port:($entry.dl_port // 443),network:"xhttp",security:"tls",
+          {xmux:$xmux,downloadSettings:{address:$entry.dl_address,port:($entry.dl_port // 443),network:"xhttp",security:"tls",
             tlsSettings:{serverName:($entry.dl_sni // $sni),alpn:["h2"]},
-            xhttpSettings:{host:($entry.dl_sni // $sni),path:$path}}} as $extra |
+            xhttpSettings:{host:($entry.dl_sni // $sni),path:$path,extra:{xmux:$xmux}}}} as $extra |
           [($entry.ul_address // empty), (($entry.ul_port // $defaultPort) | tostring), "stream-up",
            ($entry.ul_alpn // "h2"), ($entry.ul_sni // $sni), ($entry.ul_sni // $sni),
            ($extra | @base64), ($entry.suffix // "split")] | @tsv
@@ -10850,14 +10900,18 @@ addXHTTPTLSEndpoint() {
         dlPath=${dlPath:-/$(jq -r '.inbounds[0].streamSettings.xhttpSettings.path // "xHTTP"' /etc/v2ray-agent/xray/conf/14_VLESS_XHTTP_TLS_inbounds.json 2>/dev/null | sed 's|^/||')}
         read -r -p "下行 ALPN[默认:h2]:" dlALPN
         dlALPN=${dlALPN:-h2}
-        downloadJSON=$(jq -n --arg address "${dlAddress}" --argjson port "${dlPort}" --arg sni "${dlSNI}" --arg path "${dlPath}" --arg alpn "${dlALPN}" \
-          '{address:$address,port:$port,network:"xhttp",security:"tls",tlsSettings:{serverName:$sni,alpn:($alpn|split(","))},xhttpSettings:{path:$path,host:$sni}}')
+        local defaultXMux
+        defaultXMux=$(defaultXHTTPTLSXMuxJSON)
+        downloadJSON=$(jq -n --arg address "${dlAddress}" --argjson port "${dlPort}" --arg sni "${dlSNI}" --arg path "${dlPath}" --arg alpn "${dlALPN}" --argjson xmux "${defaultXMux}" \
+          '{address:$address,port:$port,network:"xhttp",security:"tls",tlsSettings:{serverName:$sni,alpn:($alpn|split(","))},xhttpSettings:{path:$path,host:$sni,extra:{xmux:$xmux}}}')
     fi
 
+    local defaultXMux
+    defaultXMux=$(defaultXHTTPTLSXMuxJSON)
     local tmp
     tmp=$(mktemp "$(dirname "${file}")/.xhttp_tls.endpoint.XXXXXX") || return 1
-    if ! jq --arg name "${name}" --arg address "${address}" --argjson port "${port}" --arg mode "${mode}" --arg alpn "${alpn}" --arg sni "${sni}" --argjson download "${downloadJSON}" '
-      .endpoints = (.endpoints // []) + [{name:$name,address:$address,port:$port,mode:$mode,alpn:$alpn,sni:$sni,host:$sni} +
+    if ! jq --arg name "${name}" --arg address "${address}" --argjson port "${port}" --arg mode "${mode}" --arg alpn "${alpn}" --arg sni "${sni}" --argjson xmux "${defaultXMux}" --argjson download "${downloadJSON}" '
+      .endpoints = (.endpoints // []) + [{name:$name,address:$address,port:$port,mode:$mode,alpn:$alpn,sni:$sni,host:$sni,xmux:$xmux} +
         (if $download == null then {} else {download_settings:$download} end)]
     ' "${file}" >"${tmp}"; then
         rm -f "${tmp}"

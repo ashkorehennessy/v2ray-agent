@@ -63,6 +63,10 @@ custom_endpoint=$(listXHTTPTLSEndpoints 38.55.146.16 11451 '' | tail -1)
 assert_eq "$(cut -f1-6 <<<"${custom_endpoint}")" $'relay.example.com\t8443\tstream-up\th3\torigin.example.com\torigin.example.com'
 decoded_extra=$(cut -f7 <<<"${custom_endpoint}" | base64 -d)
 assert_eq "$(jq -r '.downloadSettings.address' <<<"${decoded_extra}")" "cdn.example.com"
+assert_eq "$(jq -r '.xmux.maxConnections' <<<"${decoded_extra}")" "1"
+assert_eq "$(jq -r '.xmux.hKeepAlivePeriod' <<<"${decoded_extra}")" "30"
+assert_eq "$(jq -r '.downloadSettings.xhttpSettings.extra.xmux.maxConnections' <<<"${decoded_extra}")" "1"
+assert_eq "$(jq -r '.downloadSettings.xhttpSettings.extra.xmux.hMaxRequestTimes' <<<"${decoded_extra}")" "600-900"
 
 addXHTTPTLSEndpoint <<'EOF'
 packet-split
@@ -79,8 +83,10 @@ h3
 EOF
 assert_eq "$(jq -r '.endpoints[-1].mode' "${xhttpTLSEndpointConfigFile}")" "packet-up"
 assert_eq "$(jq -r '.endpoints[-1] | [.sni, .host] | unique | length' "${xhttpTLSEndpointConfigFile}")" "1"
+assert_eq "$(jq -r '.endpoints[-1].xmux.hKeepAlivePeriod' "${xhttpTLSEndpointConfigFile}")" "30"
 assert_eq "$(jq -r '.endpoints[-1].download_settings.address' "${xhttpTLSEndpointConfigFile}")" "download.example.com"
 assert_eq "$(jq -r '.endpoints[-1].download_settings | [.tlsSettings.serverName, .xhttpSettings.host] | unique | length' "${xhttpTLSEndpointConfigFile}")" "1"
+assert_eq "$(jq -r '.endpoints[-1].download_settings.xhttpSettings.extra.xmux.hMaxReusableSecs' "${xhttpTLSEndpointConfigFile}")" "1800-3000"
 
 currentClients='[{"name":"podman-singbox_hysteria2","password":"00000000-0000-4000-8000-000000000001"}]'
 converted_clients=$(initXrayClients 14)
@@ -90,5 +96,19 @@ assert_eq "$(jq -r '.[0].email' <<<"${converted_clients}")" "podman-VLESS_XHTTP_
 extra='{"downloadSettings":{"address":"cdn.example.com","port":443,"network":"xhttp","security":"tls","tlsSettings":{"serverName":"example.com"},"xhttpSettings":{"path":"/demo","host":"example.com"}}}'
 uri=$(buildVLESSXHTTPTLSURI edge.example.com 443 '00000000-0000-4000-8000-000000000001' example.com demo stream-up test h2 example.com "${extra}")
 [[ "${uri}" == *'mode=stream-up&extra='* ]] || fail 'split download settings missing from URI'
+uri_extra=$(python3 -c 'import sys,urllib.parse; q=urllib.parse.parse_qs(urllib.parse.urlparse(sys.argv[1]).query); print(q["extra"][0])' "${uri}")
+assert_eq "$(jq -r '.xmux.maxConnections' <<<"${uri_extra}")" "1"
+assert_eq "$(jq -r '.downloadSettings.xhttpSettings.extra.xmux.hKeepAlivePeriod' <<<"${uri_extra}")" "30"
+
+plain_uri=$(buildVLESSXHTTPTLSURI edge.example.com 443 '00000000-0000-4000-8000-000000000001' example.com demo auto test h2 example.com '')
+[[ "${plain_uri}" == *'mode=auto&extra='* ]] || fail 'default xmux missing from plain XHTTP URI'
+plain_extra=$(python3 -c 'import sys,urllib.parse; q=urllib.parse.parse_qs(urllib.parse.urlparse(sys.argv[1]).query); print(q["extra"][0])' "${plain_uri}")
+assert_eq "$(jq -r '.xmux.hMaxRequestTimes' <<<"${plain_extra}")" "600-900"
+assert_eq "$(jq -r '.downloadSettings // "none"' <<<"${plain_extra}")" "none"
+
+mihomo_yaml=$(buildMihomoXHTTPTLSNode edge.example.com 443 '00000000-0000-4000-8000-000000000001' example.com demo stream-up test h2 example.com "${extra}")
+[[ "${mihomo_yaml}" == *'max-connections: "1"'* ]] || fail 'mihomo reuse max-connections mismatch'
+[[ "${mihomo_yaml}" == *'h-max-request-times: "600-900"'* ]] || fail 'mihomo reuse h-max-request-times mismatch'
+[[ "${mihomo_yaml}" == *'h-keep-alive-period: 30'* ]] || fail 'mihomo reuse h-keep-alive-period mismatch'
 
 printf 'xhttp tls helper tests passed\n'
